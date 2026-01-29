@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Calculator</title>
+  <style>
+    :root{
+      --bg:#0f1724; --panel:#0b1220; --accent:#08a0f7; --key:#111827; --key-2:#1f2937; --text:#e6eef8;
+    }
+    *{box-sizing:border-box}
+    body{
+      background:linear-gradient(135deg,#071426 0%, #0f1724 100%);
+      color:var(--text);
+      font-family:Inter,Ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial;
+      min-height:100vh;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:24px;
+    }
+    .calc {
+      width:320px;
+      max-width:96vw;
+      background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      border-radius:14px;
+      padding:14px;
+      box-shadow: 0 10px 30px rgba(2,6,23,0.6), inset 0 1px 0 rgba(255,255,255,0.02);
+    }
+    .display {
+      background:var(--panel);
+      padding:12px;
+      border-radius:10px;
+      min-height:64px;
+      display:flex;
+      flex-direction:column;
+      justify-content:center;
+      align-items:flex-end;
+      gap:6px;
+      margin-bottom:12px;
+      overflow:hidden;
+    }
+    .expr { font-size:0.9rem; color:#9fb3cc; word-break:break-all; opacity:0.9; }
+    .result { font-size:1.6rem; font-weight:600; }
+    .keys {
+      display:grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap:8px;
+    }
+    button.key {
+      background:linear-gradient(180deg,var(--key),var(--key-2));
+      border: none;
+      color:var(--text);
+      padding:14px;
+      border-radius:8px;
+      font-size:1.05rem;
+      cursor:pointer;
+      transition:transform .06s ease, box-shadow .06s;
+      box-shadow: 0 4px 8px rgba(2,6,23,0.45);
+    }
+    button.key:active{ transform:translateY(1px) scale(.998); }
+    button.op { background: linear-gradient(180deg,#052a3b,#083b4f); color:#dff6ff; }
+    button.equal { grid-column: span 2; background: linear-gradient(180deg,var(--accent),#058ad6); font-weight:700; }
+    button.wide { grid-column: span 2; }
+    .muted { opacity:0.9; font-size:.95rem }
+    footer { margin-top:10px; font-size:0.78rem; color:#8ea7c1; text-align:center; opacity:0.8; }
+    @media (max-width:360px){
+      .calc{ width:100% }
+      button.key{ padding:12px; font-size:0.98rem }
+    }
+  </style>
+</head>
+<body>
+  <main class="calc" role="application" aria-label="Calculator">
+    <div class="display" aria-live="polite">
+      <div class="expr" id="expr" aria-hidden="true"></div>
+      <div class="result" id="result">0</div>
+    </div>
+
+    <div class="keys" role="group" aria-label="Calculator keys">
+      <button class="key muted" data-action="clear">C</button>
+      <button class="key muted" data-action="back">←</button>
+      <button class="key muted" data-value="%" title="modulo">%</button>
+      <button class="key op" data-value="/">÷</button>
+
+      <button class="key" data-value="7">7</button>
+      <button class="key" data-value="8">8</button>
+      <button class="key" data-value="9">9</button>
+      <button class="key op" data-value="*">×</button>
+
+      <button class="key" data-value="4">4</button>
+      <button class="key" data-value="5">5</button>
+      <button class="key" data-value="6">6</button>
+      <button class="key op" data-value="-">−</button>
+
+      <button class="key" data-value="1">1</button>
+      <button class="key" data-value="2">2</button>
+      <button class="key" data-value="3">3</button>
+      <button class="key op" data-value="+">+</button>
+
+      <button class="key wide" data-value="0">0</button>
+      <button class="key" data-value=".">.</button>
+      <button class="key equal" data-action="equals">=</button>
+    </div>
+
+    <footer>Click or use keyboard — Enter = equals, Backspace = delete, Esc = clear</footer>
+  </main>
+
+  <script>
+    (function(){
+      const exprEl = document.getElementById('expr');
+      const resEl  = document.getElementById('result');
+      let expr = '';
+
+      function render(){
+        exprEl.textContent = expr || '';
+        resEl.textContent = computePreview() ?? '0';
+      }
+
+      function safeEval(s){
+        // Allow only digits, space, decimal, parentheses and operators + - * / % and .
+        if (!/^[0-9+\-*/().% \t]+$/.test(s)) throw new Error('Invalid characters');
+        // Basic protection against accidental leading operators sequences like "++" etc is not strict here.
+        // Use Function to evaluate in a limited scope
+        // Convert '×' and '÷' just in case (UI uses symbols but we keep values as operators)
+        // Evaluate using Function which is faster than eval while similar risk profile;
+        // we validated characters beforehand.
+        // Replace % with % (JS modulo) — allowed already.
+        // Use parentheses as-is.
+        // Prevent empty evaluation
+        if (s.trim() === '') return 0;
+        // Avoid sequences like "*/" or "(+" at start: try/catch will handle.
+        return Function('"use strict"; return (' + s + ')')();
+      }
+
+      function computePreview(){
+        try{
+          const result = safeEval(expr);
+          if (result === undefined) return null;
+          // Format large numbers
+          if (Math.abs(result) > 1e12) return result.toExponential(6);
+          return String(result);
+        } catch(e){
+          return '';
+        }
+      }
+
+      function pressValue(v){
+        // Prevent entering multiple dots in a number segment
+        const lastToken = (expr.match(/([0-9.]+)$/) || [null])[0];
+        if (v === '.' && lastToken && lastToken.includes('.')) return;
+        expr += v;
+        render();
+      }
+
+      function doClear(){ expr = ''; render(); }
+      function doBack(){ expr = expr.slice(0,-1); render(); }
+
+      function doEquals(){
+        try{
+          const value = safeEval(expr || '0');
+          expr = String(value);
+          render();
+        } catch(e){
+          resEl.textContent = 'Error';
+          setTimeout(()=> render(), 800);
+        }
+      }
+
+      document.querySelectorAll('button.key').forEach(btn=>{
+        btn.addEventListener('click', ()=>{
+          const a = btn.dataset.action;
+          const v = btn.dataset.value;
+          if (a === 'clear') return doClear();
+          if (a === 'back') return doBack();
+          if (a === 'equals') return doEquals();
+          if (v !== undefined) return pressValue(v);
+        });
+      });
+
+      // Keyboard support
+      window.addEventListener('keydown', (ev)=>{
+        if (ev.key === 'Enter') { ev.preventDefault(); return doEquals(); }
+        if (ev.key === 'Escape') { ev.preventDefault(); return doClear(); }
+        if (ev.key === 'Backspace') { ev.preventDefault(); return doBack(); }
+        // Allow digits and operators
+        const allowed = '0123456789+-*/().%';
+        if (allowed.includes(ev.key)){
+          ev.preventDefault();
+          pressValue(ev.key);
+        }
+      });
+
+      // Initial render
+      render();
+    })();
+  </script>
+</body>
+</html>
